@@ -129,8 +129,10 @@ def gpu():
     cuda = re.search(r'CUDA[^:|]*Version\s*:\s*([\d.]+)', about)
     if cuda and float('.'.join(cuda[1].split('.')[:2])) < CUDA:
         return dict(state='warn', detail=detail + ' เก่าเกินไปสำหรับ library ที่โปรแกรมนี้ติดตั้ง ต้องอัปเดตก่อน', link='https://www.nvidia.com/Download/index.aspx')
-    if size < 15:
-        return dict(state='warn', detail=detail + ' โปรแกรมทดสอบบน 16 GB การ์ดนี้อาจไม่พอ')
+    if size < 8:
+        return dict(state='warn', detail=detail + ' น้อยเกินไป โปรแกรมต้องใช้อย่างน้อย 8 GB')
+    if size < 12:
+        return dict(state='ok', detail=detail + ' ใช้ได้ แต่ควรปิดเกมและโปรแกรมอื่นที่ใช้การ์ดจอก่อนสร้างโมเดล')
     return dict(state='ok', detail=detail)
 
 

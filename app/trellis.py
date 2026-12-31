@@ -11,6 +11,7 @@ from PIL import Image
 
 FILES = dict(net='trellis_2_bf16.safetensors', shape='trellis_2_shape_vae_bf16.safetensors', colour='trellis_2_texture_vae_bf16.safetensors', eye='dino_v3_vit_l.safetensors')
 FINE = {'fast': 1024, 'standard': 1536, 'high': 1536}  # cells along the longest side
+SMALL = 11 * 2**30  # with less free memory than this on the graphics card, everything is done in small pieces
 CROWD = 20000  # places on the coarse grid from which finer cells no longer fit: a house and not a figure
 EYE = dict(model_type='dinov3', hidden_size=1024, intermediate_size=4096, layer_norm_eps=1e-5, num_attention_heads=16, num_channels=3, num_hidden_layers=24,
            num_register_tokens=4, patch_size=16, rope_theta=100., use_gated_mlp=False)
@@ -94,6 +95,31 @@ class TrellisModel:
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
 
+    def _within(self, work):
+        """Do the work in the memory that the graphics card has left. On a small card Windows would otherwise quietly move
+        what does not fit to the much slower main memory, although most of it is only kept for later use."""
+        import torch
+        from app.trellis2.frugal import frugal
+        with torch.inference_mode():
+            self.free()  # what earlier steps have kept for themselves counts as taken
+            room = torch.cuda.mem_get_info()[0]
+            if room >= SMALL:
+                try:
+                    return work(torch)
+                except torch.cuda.OutOfMemoryError:
+                    pass  # again below, out of the exception that still holds the memory
+            for share in ((room - 2**28) / torch.cuda.get_device_properties(0).total_memory, 1.):
+                self.free()
+                torch.cuda.set_per_process_memory_fraction(max(.05, share))
+                try:
+                    with frugal():
+                        return work(torch)
+                except torch.cuda.OutOfMemoryError:
+                    if share == 1:
+                        raise
+                finally:
+                    torch.cuda.set_per_process_memory_fraction(1.)
+
     # ------------------------------------------------------------ steps
 
     def _look(self, cut):
@@ -142,8 +168,7 @@ class TrellisModel:
         """Loose sheets of the surface (vertices from -0.5 to 0.5, Y up), what `colour` needs, and the cells along the longest side."""
         import torch
         try:
-            with torch.inference_mode():
-                return self._generate(torch, cut, FINE[quality], seed, on_step)
+            return self._within(lambda torch: self._generate(torch, cut, FINE[quality], seed, on_step))
         except torch.cuda.OutOfMemoryError:
             raise TrellisError('VRAM ไม่พอสำหรับ TRELLIS.2 ปิดโปรแกรมอื่นที่ใช้การ์ดจอ หรือเลือกคุณภาพรูปทรงต่ำลง')
         finally:
@@ -208,31 +233,33 @@ class TrellisModel:
         """Colour of every cell of the surface: (cells, values from 0 to 255, cells along a side).
         The six values: red, green, blue, metal, roughness, how solid it is."""
         import torch
-        from app.trellis2.vae import SparseTensor
         try:
-            with torch.inference_mode():
-                on_step('อ่านภาพ', 0)
-                seen = self._look(cut)
-                self.free()
-                _, _, halves = self._surface(torch, latent)
-                halves = [SparseTensor(feats=h.feats.cpu(), coords=h.coords.cpu(), shape=h.shape, scale=h._scale) for h in halves]
-                self.free()
-                on_step('โหลดโมเดลลงสี', .12)
-                net, at = self._part('shape2txt'), torch.from_numpy(latent['at']).cuda()
-                x = self._sample(net, (1, 32, len(at), 1), seed, 12, seen, lambda i, n: on_step(f'ลงสี {i}/{n}', .2 + .7 * i / n), guidance=1, trellis2_generation_mode='texture_generation',
-                                 trellis2_coords=at, trellis2_coord_counts=torch.tensor([len(at)], device='cuda'), trellis2_shape_slat=torch.from_numpy(latent['x']).cuda().to(torch.bfloat16))
-                del net
-                self.free()
-                decoder = self._decoder('colour')
-                x = x[0, :, :, 0].T
-                x = x * x.new_tensor(COLOUR_STD) + x.new_tensor(COLOUR_MEAN)
-                halves = [SparseTensor(feats=h.feats.cuda(), coords=h.coords.cuda(), shape=h.shape, scale=h._scale) for h in halves]
-                out = decoder.decode_tex_slat(SparseTensor(feats=x.half(), coords=at), halves)
-                side = int(latent['fine'])
-                c = out.coords[:, -3:]
-                c = torch.stack([c[:, 0], c[:, 2], side - 1 - c[:, 1]], 1)
-                return c.cpu().numpy().astype('u2'), (out.feats.float().clamp(0, 1) * 255 + .5).to(torch.uint8).cpu().numpy(), side
+            return self._within(lambda torch: self._colour(torch, cut, latent, seed, on_step))
         except torch.cuda.OutOfMemoryError:
             raise TrellisError('VRAM ไม่พอสำหรับลงสีด้วย TRELLIS.2 ปิดโปรแกรมอื่นที่ใช้การ์ดจอแล้วลองใหม่')
         finally:
             self.free()
+
+    def _colour(self, torch, cut, latent, seed, on_step):
+        from app.trellis2.vae import SparseTensor
+        on_step('อ่านภาพ', 0)
+        seen = self._look(cut)
+        self.free()
+        _, _, halves = self._surface(torch, latent)
+        halves = [SparseTensor(feats=h.feats.cpu(), coords=h.coords.cpu(), shape=h.shape, scale=h._scale) for h in halves]
+        self.free()
+        on_step('โหลดโมเดลลงสี', .12)
+        net, at = self._part('shape2txt'), torch.from_numpy(latent['at']).cuda()
+        x = self._sample(net, (1, 32, len(at), 1), seed, 12, seen, lambda i, n: on_step(f'ลงสี {i}/{n}', .2 + .7 * i / n), guidance=1, trellis2_generation_mode='texture_generation',
+                         trellis2_coords=at, trellis2_coord_counts=torch.tensor([len(at)], device='cuda'), trellis2_shape_slat=torch.from_numpy(latent['x']).cuda().to(torch.bfloat16))
+        del net
+        self.free()
+        decoder = self._decoder('colour')
+        x = x[0, :, :, 0].T
+        x = x * x.new_tensor(COLOUR_STD) + x.new_tensor(COLOUR_MEAN)
+        halves = [SparseTensor(feats=h.feats.cuda(), coords=h.coords.cuda(), shape=h.shape, scale=h._scale) for h in halves]
+        out = decoder.decode_tex_slat(SparseTensor(feats=x.half(), coords=at), halves)
+        side = int(latent['fine'])
+        c = out.coords[:, -3:]
+        c = torch.stack([c[:, 0], c[:, 2], side - 1 - c[:, 1]], 1)
+        return c.cpu().numpy().astype('u2'), (out.feats.float().clamp(0, 1) * 255 + .5).to(torch.uint8).cpu().numpy(), side
