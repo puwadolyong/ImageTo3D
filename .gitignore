@@ -1,0 +1,11 @@
+# ไฟล์โมเดล AI โปรแกรมดาวน์โหลดให้เอง
+/models/
+/downloads/
+/runtime/
+# งานของผู้ใช้
+/library/
+# ของที่ใช้ตอนพัฒนา
+/test-output/
+/.claude/
+__pycache__/
+*.tmp

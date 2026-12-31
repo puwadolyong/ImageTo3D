@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ตรวจความพร้อม – ImageTo3D</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+<style>
+body { padding: 40px 16px; }
+main { display: grid; grid-template-columns: minmax(0, 1fr); height: auto; max-width: 760px; margin: auto; gap: 24px; }
+header { display: grid; gap: 4px; }
+h1 { font-size: 24px; }
+#summary { color: var(--muted); }
+ul { list-style: none; margin: 0; padding: 0; background: var(--panel); border-radius: 10px; }
+li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 16px; align-items: center; padding: 16px; }
+li + li { border-top: 1px solid var(--line); }
+li > div { min-width: 0; }
+h2 { font-size: 15px; display: inline; }
+.state { margin-left: 8px; font-size: 13px; }
+.ok { color: var(--accent); }
+.missing, .damaged { color: var(--bad); }
+.optional, .warn, .restart, .busy { color: var(--warn); }
+.detail { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+a { color: inherit; }
+details { grid-column: 1 / -1; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+summary { cursor: pointer; width: fit-content; }
+.work { grid-column: 1 / -1; display: grid; gap: 6px; padding-top: 8px; font-variant-numeric: tabular-nums; }
+.work div { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 520px) { li { grid-template-columns: minmax(0, 1fr); gap: 10px; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>ตรวจความพร้อม</h1>
+    <p id="summary" role="status">กำลังตรวจ…</p>
+  </header>
+  <ul id="items"></ul>
+  <p id="error" class="error" role="alert"></p>
+  <div class="actions">
+    <button id="all" class="primary" hidden></button>
+    <button id="restart" class="primary" hidden>เปิดโปรแกรมใหม่</button>
+    <button id="stop" hidden>หยุดดาวน์โหลด</button>
+    <button id="enter" hidden>เข้าโปรแกรม</button>
+  </div>
+  <p id="note" class="muted"></p>
+</main>
+<script type="module" src="/setup.js"></script>
+</body>
+</html>

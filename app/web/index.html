@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ImageTo3D</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <form id="create" class="panel" autocomplete="off">
+    <h1>ImageTo3D</h1>
+
+    <section>
+      <h2>ภาพ</h2>
+      <label id="drop" class="drop" tabindex="0">
+        <input id="file" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" tabindex="-1">
+        <img id="preview" alt="ภาพที่เลือก" hidden>
+        <span id="dropText"><b>เลือกภาพ</b> หรือลากมาวาง<br><small>ตัวเดียวเต็มตัว พื้นหลังเรียบ<br>ตัวละครควรกางแขนแบบ T-pose</small></span>
+      </label>
+      <div class="face">
+        <label id="faceDrop" class="drop small" tabindex="0">
+          <input id="faceFile" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" tabindex="-1">
+          <img id="facePreview" alt="ภาพใบหน้าที่เลือก" hidden>
+          <span id="faceText"><b>ภาพใบหน้าใกล้ๆ</b> (ไม่ใส่ก็ได้)<br><small>ตัวเดียวกัน หน้าตรง สีหน้าเดียวกัน</small></span>
+        </label>
+        <button id="faceClear" type="button" hidden>เอาภาพนี้ออก</button>
+      </div>
+      <fieldset id="sides" class="sides">
+        <legend>ภาพมุมอื่น (ไม่ใส่ก็ได้)</legend>
+        <div id="sideBoxes"></div>
+        <small>มุมตรง ภาพละด้าน ขวาคือด้านขวามือเมื่อมองจากหน้า</small>
+      </fieldset>
+      <label class="field">ชื่อ<input id="name" type="text" maxlength="60" placeholder="ใช้ชื่อไฟล์ภาพ"></label>
+      <fieldset class="segments">
+        <legend>คุณภาพรูปทรง</legend>
+        <div>
+        <label><input type="radio" name="quality" value="fast"><span>เร็ว</span></label>
+        <label><input type="radio" name="quality" value="standard" checked><span>มาตรฐาน</span></label>
+        <label><input type="radio" name="quality" value="high"><span>ละเอียด</span></label>
+        </div>
+      </fieldset>
+      <fieldset class="segments">
+        <legend>สี</legend>
+        <div>
+        <label><input type="radio" name="paint" value="trellis" checked><span>ลงสี</span></label>
+        <label><input type="radio" name="paint" value="none"><span>ไม่ลงสี</span></label>
+        </div>
+      </fieldset>
+      <label class="field">Seed <input id="seed" type="number" min="0" max="4294967295" value="42"></label>
+    </section>
+
+    <section>
+      <h2>Mesh สำหรับเกม</h2>
+      <fieldset class="segments">
+        <legend>ใช้ทำอะไร</legend>
+        <div>
+        <label><input type="radio" name="mode" value="quad" checked><span>ตัวละคร<small>สี่เหลี่ยม</small></span></label>
+        <label><input type="radio" name="mode" value="tri"><span>ของประกอบฉาก<small>สามเหลี่ยม</small></span></label>
+        <label id="keepMode" hidden><input type="radio" name="mode" value="keep"><span>คงเดิม<small>ตามไฟล์</small></span></label>
+        </div>
+      </fieldset>
+      <label class="field">จำนวนสามเหลี่ยม<input id="target" type="number" min="500" max="100000" step="100" value="15000"></label>
+      <input id="targetRange" type="range" min="0" max="100" aria-label="จำนวนสามเหลี่ยม">
+      <label class="field">ความสูง (เมตร)<input id="height" type="number" min="0.01" max="100" step="0.01" value="1.7"></label>
+    </section>
+
+    <div class="actions">
+      <button id="generate" class="primary" type="submit" disabled>สร้างโมเดล</button>
+      <button id="remesh" type="button" disabled>จัด mesh ใหม่ให้โมเดลที่เลือก</button>
+      <button id="repaint" type="button" disabled>ลงสีให้โมเดลที่เลือก</button>
+      <button id="faceApply" type="button" hidden>ใส่ภาพใบหน้าให้โมเดลที่เลือก</button>
+      <p id="formError" class="error" role="alert"></p>
+    </div>
+  </form>
+
+  <section class="stage" aria-label="ดูโมเดล">
+    <canvas id="view" tabindex="0" aria-label="โมเดล 3D ลากเพื่อหมุน เลื่อนล้อเพื่อซูม"></canvas>
+    <svg id="bones" class="bones" hidden></svg>
+    <div class="bar top">
+      <div class="group" role="group" aria-label="รุ่นที่แสดง">
+        <button data-layer="dense" aria-pressed="false">ต้นฉบับ</button>
+        <button data-layer="result" aria-pressed="true">พร้อมใช้ในเกม</button>
+      </div>
+      <div class="group" role="group" aria-label="การแสดงผล">
+        <button id="wire" aria-pressed="false">เส้น mesh</button>
+        <button id="colour" aria-pressed="true">สี</button>
+        <button id="shine" aria-pressed="true" title="แสงสะท้อนตามความมันและโลหะของผิว เหมือนที่เห็นในเกม">แสงสะท้อน</button>
+        <button id="detail" aria-pressed="true">Normal map</button>
+        <button id="showBones" aria-pressed="true" hidden>กระดูก</button>
+      </div>
+      <p id="readout" class="readout"></p>
+    </div>
+    <div class="bar bottom">
+      <div id="poses" class="group" role="group" aria-label="ลองขยับ" hidden>
+        <button data-pose="rest" aria-pressed="true">ท่าเดิม</button><button data-pose="t" aria-pressed="false">T-pose</button><button data-pose="walk" aria-pressed="false">เดิน</button><button data-pose="squat" aria-pressed="false">ย่อ</button><button data-pose="wave" aria-pressed="false">โบกมือ</button>
+      </div>
+      <div class="group" role="group" aria-label="มุมมอง">
+        <button data-view="0">หน้า</button><button data-view="90">ข้าง</button><button data-view="180">หลัง</button><button data-view="35">เฉียง</button>
+      </div>
+    </div>
+    <div id="empty" class="notice"><b id="emptyTitle"></b><span id="emptyText"></span></div>
+    <div id="progress" class="progress" hidden>
+      <div><span id="progressText" role="status"></span><span id="progressTime"></span></div>
+      <progress id="progressBar" max="1" value="0"></progress>
+      <button id="cancel">ยกเลิก</button>
+    </div>
+  </section>
+
+  <aside class="panel">
+    <section class="library">
+      <h2>คลังโมเดล</h2>
+      <button id="import" type="button" title="ไฟล์จาก Tripo, Meshy, Blender หรือโปรแกรมอื่น ลากมาวางก็ได้">นำเข้าโมเดล (GLB)</button>
+      <input id="importFile" type="file" accept=".glb,model/gltf-binary" hidden>
+      <p id="importError" class="error" role="alert"></p>
+      <div id="assets" class="assets"></div>
+      <p id="noAssets" class="muted">โมเดลที่สร้างจะมาอยู่ที่นี่</p>
+    </section>
+    <section id="details" hidden>
+      <label class="field">ชื่อ<input id="rename" type="text" maxlength="60"></label>
+      <dl id="stats"></dl>
+      <p id="warning" class="warning" hidden></p>
+      <div class="actions">
+        <div id="turns" class="row" hidden>
+          <button id="turnYaw">หมุน 90°</button>
+          <button id="turnTip">พลิกตั้ง 90°</button>
+        </div>
+        <p id="turnHint" class="muted" hidden>กดมุมมอง "หน้า" แล้วต้องเห็นหน้าตัวละคร ถ้าไม่ตรงให้หมุนก่อนใส่กระดูก</p>
+        <button id="rig">ใส่กระดูก (rig)</button>
+        <div id="rigged" class="row" hidden>
+          <button id="rigEdit">แก้ข้อต่อ</button>
+          <button id="unrig">เอากระดูกออก</button>
+        </div>
+        <div id="rigEditor" class="editor" hidden>
+          <p>ลากจุดบนโมเดลให้ตรงข้อต่อ หมุนดูมุมข้างด้วย จุดที่เลือกแล้วขยับด้วยปุ่มลูกศรได้</p>
+          <label><input id="rigBoth" type="checkbox" checked> ขยับซ้าย–ขวาพร้อมกัน</label>
+          <div class="row"><button id="rigSave" class="primary" disabled>บันทึก</button><button id="rigCancel">ยกเลิก</button></div>
+          <button id="rigAgain">หาข้อต่อใหม่ทั้งหมด</button>
+        </div>
+        <div id="looks" class="looks" hidden>
+          <label>ความมันวาว <output id="glossText"></output><input id="gloss" type="range" min="0" max="100" step="5"></label>
+          <label>ความเป็นโลหะ <output id="metalText"></output><input id="metal" type="range" min="0" max="100" step="5"></label>
+        </div>
+        <a id="glb" class="button primary">บันทึก GLB</a>
+        <a id="fbx" class="button" title="แตกไฟล์แล้วลากทั้งโฟลเดอร์เข้า Assets">บันทึก FBX สำหรับ Unity (zip)</a>
+        <div class="row">
+          <a id="obj" class="button">OBJ</a>
+          <a id="nmap" class="button">Normal map</a>
+        </div>
+        <div id="colourFiles" class="row">
+          <a id="cmap" class="button">ภาพสี</a>
+          <a id="mmap" class="button">ภาพวัสดุ</a>
+        </div>
+        <button id="faceRemove" hidden>เอาภาพใบหน้าออกจากโมเดล</button>
+        <button id="sidesRemove" hidden>เอาภาพมุมอื่นออก แล้วลงสีใหม่</button>
+        <div class="row">
+          <button id="open">เปิดโฟลเดอร์</button>
+          <button id="delete">ลบ</button>
+        </div>
+      </div>
+    </section>
+    <a id="setupLink" class="setup-link" href="/setup">ตรวจความพร้อมของโปรแกรม</a>
+  </aside>
+</main>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

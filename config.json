@@ -1,0 +1,10 @@
+{
+  "trellis": [
+    "models/trellis2"
+  ],
+  "u2net": [
+    "models/u2net.onnx",
+    "~/.u2net/u2net.onnx"
+  ],
+  "library": "library"
+}
